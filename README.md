@@ -9,7 +9,7 @@ Stack: Node.js 22+ · TypeScript · Express · MongoDB Atlas (Mongoose) · node-
 | Fase | Contenido | Estado |
 |------|-----------|--------|
 | 1 | Scaffold: config validada, conexión a Mongo, `/health` | ✅ |
-| 2 | Modelos y motor de recurrencia con tests | ⏳ |
+| 2 | Modelos y motor de recurrencia con tests | ✅ |
 | 3 | Envío por WhatsApp con plantillas + scheduler sin duplicados | ⏳ |
 | 4 | Webhook, seguridad y comandos | ⏳ |
 | 5 | Despliegue | ⏳ |
@@ -49,16 +49,41 @@ Comprueba que responde `{"status":"ok","db":true,...}` en `http://localhost:3000
 | `npm start` | Corre la versión compilada |
 | `npm run typecheck` | Revisa tipos sin compilar |
 | `npm test` | Corre los tests (vitest) |
+| `npm run seed` | Crea recordatorios de ejemplo (`npm run seed -- --reset` borra antes los datos del bot) |
 
 ## Estructura
 
 ```
 src/
-  index.ts            arranque y apagado limpio
-  app.ts              construcción de la app de Express
-  config/env.ts       validación de variables de entorno con zod
-  db/connection.ts    conexión a MongoDB
-  routes/             rutas HTTP
+  index.ts                  arranque y apagado limpio
+  app.ts                    construcción de la app de Express
+  config/env.ts             validación de variables de entorno con zod
+  db/connection.ts          conexión a MongoDB
+  domain/recurrence.ts      cálculo de fechas y etapas (puro, sin BD)
+  models/                   Reminder, Notification, InboundMessage, Counter
+  services/                 lógica de negocio sobre los modelos
+  routes/                   rutas HTTP
+  scripts/seed.ts           datos de ejemplo
+  utils/format.ts           fechas y montos en es-MX
+tests/                      tests de vitest
 ```
+
+## Cómo se calculan los avisos
+
+Cada recordatorio guarda su **ocurrencia en curso** (`currentDueAt`), la **etapa** que sigue (`stage`) y **cuándo** avisar (`nextNotifyAt`). Las fechas se guardan en UTC y se calculan en `America/Mexico_City`.
+
+Etapas de una ocurrencia:
+
+1. `advance`: aviso anticipado `advanceDays` días antes, a la misma hora. Solo si `advanceDays > 0`.
+2. `due`: aviso del día.
+3. `followup`: un único re-aviso `FOLLOWUP_HOURS` después, solo para pagos (con monto) que no se marcaron como pagados. Se omite si chocaría con la siguiente ocurrencia.
+
+Al terminar la ocurrencia se calcula la siguiente (o el recordatorio se desactiva si era de una sola vez).
+
+Reglas importantes:
+
+- **Mensual**: siempre se parte del día original. Un pago el 31 cae el 28/29 de febrero y vuelve al 31 en marzo.
+- **Caídas largas**: si el bot estuvo apagado, solo se manda el aviso pendiente y la siguiente fecha se calcula desde *ahora*, sin ráfaga de avisos atrasados.
+- **Sin duplicados**: la colección `notifications` tiene un índice único por `(recordatorio, ocurrencia, etapa)`.
 
 Las secciones de Meta for Developers, plantillas, túnel local y despliegue se agregan en sus fases.
